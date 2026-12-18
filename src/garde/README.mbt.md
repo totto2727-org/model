@@ -355,7 +355,7 @@ The generated validator reports a mismatch at `repeated`, not `code`.
 
 Use `allow_unvalidated` on a type or variant to permit unmarked fields.
 Use `dive` to run the nested type's `Validate` implementation.
-Use `inner` to apply one or more rules to each item of an `Array`, `ReadOnlyArray`, or `FixedArray`.
+Use `inner` to apply one or more rules to each item of an `Array`, `ReadOnlyArray`, `FixedArray`, or `NonEmpty`.
 
 ```mbt nocheck
 ///|

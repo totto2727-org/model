@@ -136,3 +136,19 @@ test "reject an unmarked field unless the struct opts in" {
   guard result is Err(message) else { fail("accepted an unmarked field") }
   assert_true(message.contains("field needs a garde rule"), msg=message)
 }
+
+///|
+test "inner supports qualified and unqualified NonEmpty fields" {
+  let source =
+    #|#model.garde
+    #|struct Batch {
+    #|  #model.garde(inner(length(min="1")))
+    #|  qualified : @nonempty.NonEmpty[String]
+    #|  #model.garde(inner(ascii))
+    #|  unqualified : NonEmpty[String]
+    #|}
+  let generated = @garde_codegen.generate_many([("batch.mbt", source)])
+  assert_true(generated.contains("for garde_index, garde_value in garde_value"))
+  assert_true(generated.contains("@garde.length(garde_value, Some(1), None)"))
+  assert_true(generated.contains("@garde.ascii(garde_value)"))
+}
