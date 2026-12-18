@@ -102,7 +102,7 @@ For MoonBit syntax and examples, see [Garde attributes](../src/garde/README.mbt.
 | `custom` | Partial | Calls a named function returning `String?`. Use `custom_with` to pass typed context. Inline closures or arbitrary expressions in attributes are not supported. |
 | `if(cond = ...)` | Partial | `when` calls a named predicate with the model, and `when_with` also passes the validation context. Predicates can read siblings. Attributes do not embed arbitrary expressions. |
 | `dive`, including context override | Partial | Validates nested values and supported collections. Use `dive_with` to forward the current context or `dive_with(field)` to pass a sibling field. No arbitrary context expression. |
-| `inner` | Partial | Applies rules recursively to elements of `Array`, `ReadOnlyArray`, or `FixedArray`. The supported container set differs from Rust. |
+| `inner` | Partial | Applies rules recursively to elements of `Array`, `ReadOnlyArray`, `FixedArray`, or `NonEmpty`. The supported container set differs from Rust. |
 | `skip`, `allow_unvalidated` | Supported | Skip individual fields or variants, or allow unmarked fields using `allow_unvalidated`. |
 
 ### Generation and integration

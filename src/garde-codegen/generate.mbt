@@ -502,14 +502,20 @@ fn emit_rule(
       guard ty
         is Name(
           constr_id={
-            id: Ident(name="Array" | "ReadOnlyArray" | "FixedArray"),
+            id: Ident(
+              name="Array"
+              | "ReadOnlyArray"
+              | "FixedArray"
+              | "NonEmpty",
+            )
+            | Dot(id="NonEmpty", ..),
             ..
           },
           tys=More(item, tail=Empty),
           ..
         ) else {
         raise GenerateError(
-          "\{at}: inner expects an Array, ReadOnlyArray, or FixedArray",
+          "\{at}: inner expects an Array, ReadOnlyArray, FixedArray, or NonEmpty",
         )
       }
       out.write_string(
