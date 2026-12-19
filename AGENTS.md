@@ -1,38 +1,19 @@
 # Model development
 
-See [README.md](README.md) for consumer setup and the JSON representations.
+MoonBit library providing `serde` (JSON codecs), `garde` (independent value validation), their code generators, and the `model_gen` CLI (`src/cmd/model_gen/`).
 
-The Nix and CI setup comes from [template-moonbit-simple](https://github.com/totto2727-org/template-moonbit-simple/tree/c7d7f703669add8a4db6752925b2b8302bdbde6f).
-The Nix shell puts the packaged native generator on `PATH` for fixture generation and the CLI tests.
-The module defaults to native so the shared `moon test` runs the CLI tests too.
+## Commands
 
-Keep the template's CI triggers and shared action references unless a project requirement calls for a change. The Mooncakes workflow publishes the root Model module on pushes to `main`. It does not publish the generator module. Do not replace the main-push trigger with a tag or release trigger.
+Run from the repository root (`nix develop .#ci` for the pinned toolchain; default `nix develop` also puts native `model_gen` on `PATH`):
 
-## Package layout
+- `moon check --deny-warn` — Type-check all library packages without warnings.
+- `moon test` — Run native library and CLI tests.
+- `moon test --target js` — Run tests on JavaScript.
+- `moon build --target wasm --release ./src/cmd/model_gen` / `moon build --target js --release ./src/cmd/model_gen` — Build `model_gen` for linear Wasm or Node.js.
+- `moon fmt` / `(cd src/cmd/model_gen && moon fmt)` — Format library and CLI MoonBit code.
+- `moon info` — Inspect public signatures locally (do not commit generated `.mbti` interfaces).
 
-- `src/serde/`: runtime helpers called by generated JSON implementations.
-- `src/serde-codegen/`: attribute validation and source generation from the official MoonBit AST.
-- `src/garde/` and `src/garde-codegen/`: independent value validation and the `#model.garde` generator. `model_gen` emits codecs and validators in one run.
-- `src/cmd/model_gen/`: Admiral command for native, linear Wasm, and JavaScript on Node.js that reads MoonBit source and writes a codec file. It is a separate Moon module so users of the codec library do not need Admiral. `package.nix` uses checksum-pinned Mooncakes archives without changing the local registry cache. Admiral is resolved from the pinned Mooncakes index.
-- `src/test/serde/`: round-trip tests that compile and run the generated codecs.
-- `src/test/garde/`: test both generators together and verify that JSON decoding does not run validation.
-
-## Validation
-
-Run these commands from the repository root with the MoonBit toolchain on `PATH`. Use `nix develop .#ci` for the pinned toolchain:
-
-```sh
-moon check --deny-warn
-moon test
-moon test --target js
-```
-
-To build the CLI from source, create a Moon workspace that contains the Model library and `src/cmd/model_gen`. Moon fetches Admiral from Mooncakes.
-From the Model checkout, run `moon build --target wasm --release ./src/cmd/model_gen` for linear Wasm or `moon build --target js --release ./src/cmd/model_gen` for Node.js.
-The Nix package remains native.
-
-After changing a generator, re-enter the Nix shell to use the rebuilt executable.
-Regenerate and format the integration fixtures after changing a generator or an annotated model:
+After changing a generator or annotated fixture, re-enter `nix develop` to rebuild `model_gen`, then regenerate and format tracked fixtures:
 
 ```sh
 model_gen src/test/serde/model.mbt --output src/test/serde/serde.generated.mbt
@@ -41,15 +22,11 @@ model_gen src/test/garde/codec_model.mbt --output src/test/garde/codec_model.gen
 moon fmt src/test/serde src/test/garde
 ```
 
-Only these packages' generated fixtures are tracked, so the generated changes can be reviewed with the models.
-CI tests the committed fixtures.
+## Rules
 
-Run `moon fmt` after editing MoonBit code and `(cd src/cmd/model_gen && moon fmt)` after editing the CLI.
-Run `moon info` to inspect public signatures locally.
-Do not commit generated package interfaces.
-To change a wire-format behavior, update the generator and check it through a compiled fixture, not just through a source snapshot.
-
-## Performance
-
-Optimize valid inputs first. Measure the successful path with `moon bench` and keep work needed only for diagnostics off that path when practical.
-Preserve useful errors. For changes that affect rejection, check that malformed inputs do not cause disproportionate CPU or memory use as input size grows.
+- Keep `src/cmd/model_gen/` as a separate Moon module so library consumers do not pull in Admiral.
+- Keep JSON decoding independent of Garde validation, and keep validation rule composition and `model_gen` I/O safety aligned with [specs/validation-contract.fsl](specs/validation-contract.fsl).
+- Verify wire-format changes through compiled fixtures (`src/test/serde/`, `src/test/garde/`), not only source snapshots.
+- Keep the root `README.mbt.md` (with `README.md -> README.mbt.md`) and [docs/upstream-feature-matrix.md](docs/upstream-feature-matrix.md) in English and synchronized with implemented features.
+- Keep the Mooncakes workflow triggered on pushes to `main` (publishes the root module only, not `model_gen`).
+- Optimize valid inputs first (`moon bench`) and avoid disproportionate CPU/memory growth on malformed inputs.

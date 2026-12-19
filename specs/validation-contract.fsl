@@ -1,0 +1,212 @@
+// Formal specification of Model's Garde validation composition, error aggregation,
+// and model_gen CLI input/output overwrite-protection contract.
+// Mirrors src/garde/garde.mbt, docs/upstream-feature-matrix.md, and src/cmd/model_gen/main.mbt:
+// - Garde validation runs independently of JSON decoding
+// - Rules accumulate violations without short-circuiting; Ok(()) iff violation_count == 0
+// - Option fields: required fails on None; value rules skip None; matches checks the whole field
+// - model_gen: rejects empty/flag/colliding paths (Usage), refuses overwriting non-generated
+//   or input-identical files (RefuseOverwrite), and writes only when codegen succeeds
+
+@requirement("REQ-MOD-000", "Garde validation rule composition, error aggregation, and model_gen I/O safety contract")
+spec ValidationContract {
+  enum ValPhase {
+    ValIdle,
+    ValCollecting,
+    ValOk,
+    ValErr
+  }
+
+  enum FieldState {
+    OptNone,
+    OptSomeValid,
+    OptSomeInvalid
+  }
+
+  type ViolationCount = 0..3
+
+  enum GenOutcome {
+    GenIdle,
+    GenUsageError,
+    GenRefuseOverwrite,
+    GenCodegenError,
+    GenWritten
+  }
+
+  state {
+    val_phase: ValPhase,
+    field_state: FieldState,
+    rule_required: Bool,
+    rule_value_check: Bool,
+    rule_matches_fails: Bool,
+    violation_count: ViolationCount,
+    decode_triggered_validation: Bool,
+    gen_outcome: GenOutcome,
+    gen_args_valid: Bool,
+    gen_output_distinct: Bool,
+    gen_output_exists: Bool,
+    gen_output_has_header: Bool,
+    gen_output_matches_input: Bool,
+    gen_ast_valid: Bool,
+    gen_file_written: Bool
+  }
+
+  init {
+    val_phase = ValIdle
+    field_state = OptSomeValid
+    rule_required = false
+    rule_value_check = false
+    rule_matches_fails = false
+    violation_count = 0
+    decode_triggered_validation = false
+    gen_outcome = GenIdle
+    gen_args_valid = true
+    gen_output_distinct = true
+    gen_output_exists = false
+    gen_output_has_header = true
+    gen_output_matches_input = false
+    gen_ast_valid = true
+    gen_file_written = false
+  }
+
+  @requirement("REQ-MOD-001", "JSON decoding does not automatically invoke Garde validation")
+  action decode_json() {
+    requires val_phase == ValIdle
+    decode_triggered_validation = false
+    ensures val_phase == ValIdle and not decode_triggered_validation
+  }
+
+  @requirement("REQ-MOD-002", "Evaluate composed Garde rules and accumulate all violations without short-circuiting")
+  action collect_validation(
+  fstate: FieldState,
+  req: Bool,
+  val_rule: Bool,
+  matches_fail: Bool
+  ) {
+    requires val_phase == ValIdle
+    field_state = fstate
+    rule_required = req
+    rule_value_check = val_rule
+    rule_matches_fails = matches_fail
+    val_phase = ValCollecting
+
+    violation_count =(if req and fstate == OptNone then 1 else 0) +
+    (if val_rule and fstate == OptSomeInvalid then 1 else 0) +
+    (if matches_fail then 1 else 0)
+    ensures val_phase == ValCollecting
+  }
+
+  @requirement("REQ-MOD-003", "Finalize validation report: Ok iff zero violations, Err otherwise")
+  action finish_validation() {
+    requires val_phase == ValCollecting
+    if violation_count == 0 {
+      val_phase = ValOk
+    }
+
+    else {
+      val_phase = ValErr
+    }
+
+    ensures(val_phase == ValOk and violation_count == 0) or(val_phase == ValErr and violation_count > 0)
+  }
+
+  @requirement("REQ-MOD-004", "Reset validation state for the next value")
+  action reset_validation() {
+    requires val_phase == ValOk or val_phase == ValErr
+    val_phase = ValIdle
+    violation_count = 0
+    ensures val_phase == ValIdle and violation_count == 0
+  }
+
+  @requirement("REQ-MOD-005", "Run model_gen with strict CLI argument validation, codegen check, and overwrite protection")
+  action run_model_gen(
+  args_ok: Bool,
+  output_distinct: Bool,
+  output_exists: Bool,
+  output_has_header: Bool,
+  output_matches_input: Bool,
+  ast_valid: Bool
+  ) {
+    requires gen_outcome == GenIdle
+    gen_args_valid = args_ok
+    gen_output_distinct = output_distinct
+    gen_output_exists = output_exists
+    gen_output_has_header = output_has_header
+    gen_output_matches_input = output_matches_input
+    gen_ast_valid = ast_valid
+
+    if not args_ok or not output_distinct {
+      gen_file_written = false
+      gen_outcome = GenUsageError
+    }
+
+    else {
+      if not ast_valid {
+        gen_file_written = false
+        gen_outcome = GenCodegenError
+      }
+
+      else {
+        if output_exists and(not output_has_header or output_matches_input) {
+          gen_file_written = false
+          gen_outcome = GenRefuseOverwrite
+        }
+
+        else {
+          gen_file_written = true
+          gen_outcome = GenWritten
+        }
+      }
+    }
+
+    ensures gen_outcome != GenIdle
+  }
+
+  @requirement("REQ-MOD-006", "Reset model_gen invocation state")
+  action reset_model_gen() {
+    requires gen_outcome != GenIdle
+    gen_outcome = GenIdle
+    gen_file_written = false
+    ensures gen_outcome == GenIdle and not gen_file_written
+  }
+
+  @requirement("REQ-MOD-INV-001", "Validation returns Ok iff no violations were collected and Err iff at least one violation was collected")
+  invariant ReportSoundness {
+    (val_phase == ValOk => violation_count == 0) and(val_phase == ValErr => violation_count > 0)
+  }
+
+  @requirement("REQ-MOD-INV-002", "JSON decoding never triggers Garde validation")
+  invariant DecodeValidationSeparation {
+    not decode_triggered_validation
+  }
+
+  @requirement("REQ-MOD-INV-003", "model_gen only writes output when arguments are valid, output is distinct from inputs, AST is valid, and existing outputs are safe generated files")
+  invariant SafeCodegenWrite {
+    gen_file_written =>(
+    gen_outcome == GenWritten and
+    gen_args_valid and
+    gen_output_distinct and
+    gen_ast_valid and
+    (not gen_output_exists or(gen_output_has_header and not gen_output_matches_input))
+    )
+  }
+
+  @requirement("REQ-MOD-002", "Multiple failing rules accumulate more than one violation in a single report")
+  reachable ReachAccumulatedViolations {
+    val_phase == ValErr and violation_count >= 2
+  }
+
+  @requirement("REQ-MOD-002", "Value rules skip OptNone when field is not required and matches passes")
+  reachable ReachOptionalSkipsValueRule {
+    val_phase == ValOk and field_state == OptNone and rule_value_check and not rule_required
+  }
+
+  @requirement("REQ-MOD-005", "Refusing to overwrite a hand-written file is reachable without writing")
+  reachable ReachRefuseOverwrite {
+    gen_outcome == GenRefuseOverwrite and not gen_file_written
+  }
+
+  @requirement("REQ-MOD-005", "Writing generated output over a previously generated file is reachable")
+  reachable ReachSafeRegenerate {
+    gen_outcome == GenWritten and gen_output_exists and gen_output_has_header and gen_file_written
+  }
+}
